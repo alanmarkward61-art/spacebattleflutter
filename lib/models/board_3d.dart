@@ -27,14 +27,15 @@ class Board3D {
         return false;
       }
       
-      // Prevent ANY adjacency (No Touch Zone) including diagonals
-      for (int dx = -1; dx <= 1; dx++) {
-        for (int dy = -1; dy <= 1; dy++) {
-          for (int dz = -1; dz <= 1; dz++) {
-            if (_hasShipAt(c.x + dx, c.y + dy, c.z + dz)) return false;
-          }
-        }
-      }
+      // Prevent orthogonal adjacency (No Touch Zone)
+      // Check 6 adjacent blocks: up, down, left, right, forward, back
+      if (_hasShipAt(c.x, c.y, c.z)) return false;
+      if (_hasShipAt(c.x - 1, c.y, c.z)) return false;
+      if (_hasShipAt(c.x + 1, c.y, c.z)) return false;
+      if (_hasShipAt(c.x, c.y - 1, c.z)) return false;
+      if (_hasShipAt(c.x, c.y + 1, c.z)) return false;
+      if (_hasShipAt(c.x, c.y, c.z - 1)) return false;
+      if (_hasShipAt(c.x, c.y, c.z + 1)) return false;
     }
     return true;
   }

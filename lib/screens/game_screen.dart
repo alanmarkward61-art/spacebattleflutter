@@ -7,6 +7,7 @@ import '../widgets/isometric_3d_view.dart';
 import '../models/grid_helper.dart';
 import '../models/ship_3d.dart';
 import '../models/board_3d.dart';
+import '../widgets/video_background.dart';
 
 class GameScreen extends StatefulWidget {
   const GameScreen({Key? key}) : super(key: key);
@@ -135,6 +136,12 @@ class _GameScreenState extends State<GameScreen> {
                           ? _buildSlicerView(gameState) 
                           : _buildGlobal3DView(gameState),
                     ),
+                    if (gameState.phase == GamePhase.gameOver)
+                      Positioned.fill(
+                        child: VideoBackground(
+                          videoPath: gameState.playerWon ? 'assets/video/Epicwin.mp4' : 'assets/video/Epicfail.mp4',
+                        ),
+                      ),
                     if (gameState.phase == GamePhase.gameOver)
                       Center(
                         child: Container(

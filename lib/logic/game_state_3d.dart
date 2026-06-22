@@ -264,7 +264,7 @@ class GameState3D extends ChangeNotifier {
   int _getRandomTarget() {
     List<int> available = [];
     for (int i = 0; i < GridHelper.totalSectors; i++) {
-      if (playerBoard.grid[i] != GridHelper.hit && playerBoard.grid[i] != GridHelper.miss) {
+      if (_isValidAITarget(i)) {
         available.add(i);
       }
     }
@@ -274,49 +274,79 @@ class GameState3D extends ChangeNotifier {
   }
 
   int? _getHuntTarget() {
-    List<int> activeHits = [];
+    // 1. Group active hits by ship
+    Map<Ship3D, List<Coordinate3D>> activeShipHits = {};
     for (int i = 0; i < GridHelper.totalSectors; i++) {
       if (playerBoard.grid[i] == GridHelper.hit) {
-        Ship3D? ship = playerBoard.getShipAt(Coordinate3D.fromIndex(i));
+        Coordinate3D c = Coordinate3D.fromIndex(i);
+        Ship3D? ship = playerBoard.getShipAt(c);
         if (ship != null && !ship.isSunk) {
-          activeHits.add(i);
+          activeShipHits.putIfAbsent(ship, () => []).add(c);
         }
       }
     }
 
-    if (activeHits.isEmpty) return null;
+    if (activeShipHits.isEmpty) return null;
 
-    List<int> adjacentTargets = [];
-    for (int hitIndex in activeHits) {
-      Coordinate3D hitCoord = Coordinate3D.fromIndex(hitIndex);
-      List<Coordinate3D> neighbors = [
-        Coordinate3D(hitCoord.x + 1, hitCoord.y, hitCoord.z),
-        Coordinate3D(hitCoord.x - 1, hitCoord.y, hitCoord.z),
-        Coordinate3D(hitCoord.x, hitCoord.y + 1, hitCoord.z),
-        Coordinate3D(hitCoord.x, hitCoord.y - 1, hitCoord.z),
-        Coordinate3D(hitCoord.x, hitCoord.y, hitCoord.z + 1),
-        Coordinate3D(hitCoord.x, hitCoord.y, hitCoord.z - 1),
-      ];
-
-      for (var n in neighbors) {
-        if (GridHelper.isValidCoordinate(n.x, n.y, n.z)) {
-          int nIndex = n.index;
-          if (playerBoard.grid[nIndex] != GridHelper.hit && playerBoard.grid[nIndex] != GridHelper.miss) {
-            adjacentTargets.add(nIndex);
+    List<int> possibleTargets = [];
+    
+    for (var hits in activeShipHits.values) {
+      if (hits.length == 1) {
+        // Single hit: check all 6 orthogonal neighbors
+        Coordinate3D h = hits.first;
+        List<Coordinate3D> neighbors = [
+          Coordinate3D(h.x + 1, h.y, h.z), Coordinate3D(h.x - 1, h.y, h.z),
+          Coordinate3D(h.x, h.y + 1, h.z), Coordinate3D(h.x, h.y - 1, h.z),
+          Coordinate3D(h.x, h.y, h.z + 1), Coordinate3D(h.x, h.y, h.z - 1),
+        ];
+        for (var n in neighbors) {
+          if (GridHelper.isValidCoordinate(n.x, n.y, n.z) && _isValidAITarget(n.index)) {
+            possibleTargets.add(n.index);
           }
         }
+      } else {
+        // Multiple hits: determine axis and only check the 2 ends
+        bool sameX = hits.every((c) => c.x == hits.first.x);
+        bool sameY = hits.every((c) => c.y == hits.first.y);
+        bool sameZ = hits.every((c) => c.z == hits.first.z);
+        
+        if (!sameX && sameY && sameZ) {
+          hits.sort((a, b) => a.x.compareTo(b.x));
+          Coordinate3D minH = hits.first;
+          Coordinate3D maxH = hits.last;
+          _addTargetIfValid(Coordinate3D(minH.x - 1, minH.y, minH.z), possibleTargets);
+          _addTargetIfValid(Coordinate3D(maxH.x + 1, maxH.y, maxH.z), possibleTargets);
+        } else if (sameX && !sameY && sameZ) {
+          hits.sort((a, b) => a.y.compareTo(b.y));
+          Coordinate3D minH = hits.first;
+          Coordinate3D maxH = hits.last;
+          _addTargetIfValid(Coordinate3D(minH.x, minH.y - 1, minH.z), possibleTargets);
+          _addTargetIfValid(Coordinate3D(maxH.x, maxH.y + 1, maxH.z), possibleTargets);
+        } else if (sameX && sameY && !sameZ) {
+          hits.sort((a, b) => a.z.compareTo(b.z));
+          Coordinate3D minH = hits.first;
+          Coordinate3D maxH = hits.last;
+          _addTargetIfValid(Coordinate3D(minH.x, minH.y, minH.z - 1), possibleTargets);
+          _addTargetIfValid(Coordinate3D(maxH.x, maxH.y, maxH.z + 1), possibleTargets);
+        }
       }
     }
 
-    if (adjacentTargets.isEmpty) return null;
-    adjacentTargets.shuffle();
-    return adjacentTargets.first;
+    if (possibleTargets.isEmpty) return null;
+    possibleTargets.shuffle();
+    return possibleTargets.first;
+  }
+
+  void _addTargetIfValid(Coordinate3D n, List<int> list) {
+    if (GridHelper.isValidCoordinate(n.x, n.y, n.z) && _isValidAITarget(n.index)) {
+      list.add(n.index);
+    }
   }
 
   int? _getLatticeTarget() {
     List<int> availableLattice = [];
     for (int i = 0; i < GridHelper.totalSectors; i++) {
-      if (playerBoard.grid[i] != GridHelper.hit && playerBoard.grid[i] != GridHelper.miss) {
+      if (_isValidAITarget(i)) {
         Coordinate3D c = Coordinate3D.fromIndex(i);
         if ((c.x + c.y + c.z) % 2 == 0) {
           availableLattice.add(i);
@@ -326,5 +356,29 @@ class GameState3D extends ChangeNotifier {
     if (availableLattice.isEmpty) return null;
     availableLattice.shuffle();
     return availableLattice.first;
+  }
+
+  bool _isValidAITarget(int index) {
+    if (playerBoard.grid[index] == GridHelper.hit || playerBoard.grid[index] == GridHelper.miss) {
+      return false;
+    }
+    
+    // Halo Avoidance (Hard mode only)
+    if (difficulty == AIDifficulty.hard) {
+      Coordinate3D targetCoord = Coordinate3D.fromIndex(index);
+      for (var ship in playerBoard.ships) {
+        if (ship.isSunk) {
+          for (var part in ship.coordinates) {
+            int dx = (targetCoord.x - part.x).abs();
+            int dy = (targetCoord.y - part.y).abs();
+            int dz = (targetCoord.z - part.z).abs();
+            if (dx + dy + dz == 1) { // Orthogonal adjacency
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
   }
 }
